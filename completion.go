@@ -129,9 +129,23 @@ func genScript(root *cobra.Command, shell string, w io.Writer) error {
             [[ $comp == "$cur"* ]] || continue
             COMPREPLY+=("$comp")
         done < <(printf "%s\n" "${completions[@]}")`
-		if !strings.Contains(script, old) {
+		// Readline inserts the common prefix of COMPREPLY verbatim. Escape
+		// names before Cobra formats their tips or handles menu completion.
+		handler := "__" + root.Name() + "_handle_completion_types() {"
+		const escapeNames = `
+    local i candidate name
+    # Match both the initial input and a prefix inserted by a previous Tab.
+    local cur=${cur//\\ / }
+    cur=${cur// /\\ }
+    for i in "${!completions[@]}"; do
+        candidate=${completions[i]}
+        name=${candidate%%$'\t'*}
+        completions[i]="${name// /\\ }${candidate#"$name"}"
+    done`
+		if !strings.Contains(script, old) || !strings.Contains(script, handler) {
 			return errors.New("unsupported Bash completion script format")
 		}
+		script = strings.Replace(script, handler, handler+escapeNames, 1)
 		_, err := io.WriteString(w, strings.Replace(script, old, replacement, 1))
 		return err
 	case "zsh":
